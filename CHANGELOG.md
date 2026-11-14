@@ -103,6 +103,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Descriptor.from_string()` while continuing to accept descriptors without a checksum.
 - Require both dissatisfiable and unit properties for the left child of
   miniscript `andor` and `and_n` fragments.
+- `tr()` accepted leaves that Bitcoin Core rejects as not sane: a leaf that a
+  witness without a signature satisfies, such as `older(10)`, and a leaf that
+  repeats a key. These, and leaves that are not valid miniscript, used to load
+  and now raise `DescriptorError`. `TapLeaf` also refuses a miniscript parsed
+  without `taproot=True`.
 
 ## [0.8.2] - 2026-08-08
 
