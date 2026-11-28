@@ -52,6 +52,8 @@ class Miniscript(DescriptorBase):
         if self.type != "B":
             raise DescriptorError("Top level miniscript should be 'B'")
         props = self.properties
+        if "m" not in props:
+            raise MiniscriptError("Miniscript is malleable")
         if "s" not in props:
             raise MiniscriptError("Miniscript is satisfiable without a signature")
 
