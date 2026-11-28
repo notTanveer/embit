@@ -91,6 +91,12 @@ class MiniscriptSanityTest(TestCase):
         self.assert_accepted("pk(%s)" % KEYS[0])
         self.assert_accepted("and_v(v:pk(%s),older(10))" % KEYS[0])
 
+    def test_satisfiable(self):
+        for ms in ["u:0", "jjdv:0", "0", "and_v(v:pk(%s),0)" % KEYS[0]]:
+            self.assert_rejected(ms)
+        # a dissatisfied 0 branch is fine
+        self.assert_accepted("or_d(pk(%s),0)" % KEYS[0])
+
     def test_malleable(self):
         a, b = KEYS[:2]
         for ms in [
@@ -116,6 +122,85 @@ class MiniscriptSanityTest(TestCase):
             "and_v(v:older(4194303),pk(%s))" % a,
         ]:
             self.assert_accepted(ms)
+
+    def test_ops_limit(self):
+        """201 non-push opcodes in P2WSH, no limit in tapscript"""
+        pk = "pk(%s)" % KEYS[0]
+        pkh = "pkh(%s)" % KEYS[0]
+        multi = "multi(1,%s)" % ",".join(KEYS[100:120])
+        self.assert_accepted(hash_chain(50, pk))  # 201
+        self.assert_accepted(hash_chain(49, pkh))  # 200
+        self.assert_accepted(hash_chain(45, multi), [wsh])  # 201 with 20 keys
+        self.assert_rejected(hash_chain(49, pkh, True), [wsh])  # 202
+        self.assert_rejected(hash_chain(50, pkh), [wsh])  # 204
+        self.assert_rejected(hash_chain(45, multi, True), [wsh])  # 203 with 20 keys
+        self.assert_accepted(hash_chain(49, pkh, True), [tr])
+        self.assert_accepted(hash_chain(50, pkh), [tr])
+
+    def test_p2wsh_stack_limit(self):
+        """100 witness items in P2WSH"""
+        wsh(multi_chain(15))
+        with self.assertRaises(DescriptorError):
+            wsh(multi_chain(16))
+
+    def test_tapscript_stack_limit(self):
+        """1000 stack items while executing tapscript"""
+
+        def thresh(n):
+            subs = ["s:pk(%s)" % KEYS[i % len(KEYS)] for i in range(1, n)]
+            return "thresh(1,pk(%s),%s)" % (KEYS[0], ",".join(subs))
+
+        # built in code, the parser rejects the repeated keys
+        Miniscript.from_string(thresh(999), taproot=True).verify_sane()
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string(thresh(1000), taproot=True).verify_sane()
+        # P2WSH has no exec limit, the 201 ops one comes first
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string(thresh(999)).verify_sane()
+
+    def test_p2wsh_script_size(self):
+        multis = [
+            "multi(1,%s)" % ",".join(KEYS[20 * i : 20 * i + 20]) for i in range(5)
+        ]
+        base = "or_i(or_i(%s,%s),or_i(%s,or_i(%s,%s)))" % tuple(multis)
+        size = len(Miniscript.from_string(base).compile())
+        ok, too_big = pad(base, 3600 - size), pad(base, 3601 - size)
+        self.assertEqual(len(Miniscript.from_string(ok).compile()), 3600)
+        self.assertEqual(len(Miniscript.from_string(too_big).compile()), 3601)
+        wsh(ok)
+        with self.assertRaises(DescriptorError):
+            wsh(too_big)
+
+    @skipIf(sys.implementation.name == "micropython", "330kB script")
+    def test_tapscript_script_size(self):
+        """329482 bytes, Core's bound from the max standard tx weight"""
+        # parsing 9688 keys is slow, so build the tree from objects
+        k = Key.from_string(KEYS[0], taproot=True)
+
+        def tree(leaves):
+            if len(leaves) == 1:
+                return leaves[0]
+            h = len(leaves) // 2
+            return OrI(tree(leaves[:h]), tree(leaves[h:]), taproot=True)
+
+        def padded(ms, n):
+            # same padding as pad(), as objects; n < 42, so only v:older
+            for v in pad("%s", n).split("older(")[1:]:
+                older = Older(Number(int(v.split(")")[0])), taproot=True)
+                ms = AndV(V(older, taproot=True), ms, taproot=True)
+            return ms
+
+        sizes = [808] * 4 + [807] * 8
+        base = tree([MultiA(Number(1), *([k] * n), taproot=True) for n in sizes])
+        size = len(base.compile())
+        for target in (329482, 329483):
+            ms = padded(base, target - size)
+            self.assertEqual(len(ms.compile()), target)
+            if target == 329482:
+                ms.verify_sane()
+            else:
+                with self.assertRaises(DescriptorError):
+                    ms.verify_sane()
 
     def test_valid_vectors_still_parse(self):
         a, b, c = KEYS[:3]
@@ -152,7 +237,7 @@ class MiniscriptSanityTest(TestCase):
             calls = 0
 
             def equivalent(self):
-                # once each for type and properties
+                # once each for type, properties, ops and stack
                 CountedPk.calls += 1
                 return Pk.equivalent(self)
 
@@ -165,7 +250,7 @@ class MiniscriptSanityTest(TestCase):
             tree = OrD(tree, Pk(k, **tp), **tp)
         t = time.time()
         tree.verify_sane()
-        self.assertEqual(CountedPk.calls, 2)
+        self.assertEqual(CountedPk.calls, 4)
         self.assertTrue(time.time() - t < 1)
         # a long chain of P2WSH ops is checked quickly too
         ms = Miniscript.from_string(hash_chain(50, "pk(%s)" % KEYS[0]))
