@@ -82,6 +82,37 @@ class MiniscriptSanityTest(TestCase):
         for ctx in contexts:
             ctx(ms)
 
+    def test_needs_signature(self):
+        for ms in ["u:1", "1", "older(10)", "sha256(%s)" % H32, "ripemd160(%s)" % H20]:
+            self.assert_rejected(ms)
+            self.assert_rejected(
+                ms, [lambda ms: Descriptor.from_string("sh(wsh(%s))" % ms)]
+            )
+        self.assert_accepted("pk(%s)" % KEYS[0])
+        self.assert_accepted("and_v(v:pk(%s),older(10))" % KEYS[0])
+
+    def test_valid_vectors_still_parse(self):
+        a, b, c = KEYS[:3]
+        for d in [
+            "wsh(multi(2,%s,%s,%s))" % (a, b, c),
+            "wsh(sortedmulti(2,%s,%s,%s))" % (a, b, c),
+            "sh(wsh(multi(2,%s,%s)))" % (a, b),
+            "wsh(multi(1,%s))" % ",".join(KEYS[:20]),
+            "wsh(pkh(%s))" % H20,
+            "wsh(and_v(v:pk(%s),pkh(%s)))" % (a, H20),
+            "tr(%s,pkh(%s))" % (INTERNAL, H20),
+            "tr(%s,multi_a(1,%s,%s))" % (INTERNAL, a, b),
+            "tr(%s,sortedmulti_a(1,%s,%s))" % (INTERNAL, a, b),
+        ]:
+            Descriptor.from_string(d)
+
+    def test_non_top_level_verify(self):
+        """verify() still works on fragments of type K, V and W"""
+        for ms in ["pk_k(%s)" % KEYS[0], "v:pk(%s)" % KEYS[0], "s:pk(%s)" % KEYS[0]]:
+            Miniscript.from_string(ms).verify()
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string("v:pk(%s)" % KEYS[0]).verify_sane()
+
     def test_multi_a_is_not_n(self):
         """multi_a() can be satisfied by an empty first item, as in Core"""
         ms = "j:multi_a(1,%s,%s)" % tuple(KEYS[:2])
@@ -107,13 +138,11 @@ class MiniscriptSanityTest(TestCase):
         for _ in range(50):
             tree = OrD(tree, Pk(k, **tp), **tp)
         t = time.time()
-        tree.verify()
-        tree.properties
+        tree.verify_sane()
         self.assertEqual(CountedPk.calls, 2)
         self.assertTrue(time.time() - t < 1)
         # a long chain of P2WSH ops is checked quickly too
         ms = Miniscript.from_string(hash_chain(50, "pk(%s)" % KEYS[0]))
         t = time.time()
-        ms.verify()
-        ms.properties
+        ms.verify_sane()
         self.assertTrue(time.time() - t < 1)

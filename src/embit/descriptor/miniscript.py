@@ -1,5 +1,5 @@
 from ..misc import read_until
-from .errors import MiniscriptError
+from .errors import DescriptorError, MiniscriptError
 from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
@@ -33,6 +33,27 @@ class Miniscript(DescriptorBase):
         for arg in self.args:
             if isinstance(arg, Miniscript):
                 arg.verify()
+
+    def verify_sane(self):
+        """Raise MiniscriptError unless this is a sane top level script.
+
+        These are the checks Bitcoin Core runs on a miniscript in wsh() and
+        tr(), IsSane() (BIP 379), so far the type and properties checks.
+        """
+        # children first, so no value has to recurse down the tree to compute
+        # (MicroPython has a small stack)
+        nodes = [self]
+        for node in nodes:
+            nodes.extend([a for a in node.args if isinstance(a, Miniscript)])
+        nodes.reverse()
+        for node in nodes:
+            node.type, node.properties
+        self.verify()
+        if self.type != "B":
+            raise DescriptorError("Top level miniscript should be 'B'")
+        props = self.properties
+        if "s" not in props:
+            raise MiniscriptError("Miniscript is satisfiable without a signature")
 
     @property
     def keys(self):
