@@ -108,6 +108,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeats a key. These, and leaves that are not valid miniscript, used to load
   and now raise `DescriptorError`. `TapLeaf` also refuses a miniscript parsed
   without `taproot=True`.
+- `wsh()`, `sh(wsh())` and `tr()` accepted miniscript that Bitcoin Core
+  rejects as not sane or not satisfiable (BIP 379, #144). These used to load
+  and now raise `DescriptorError`:
+  - malleable scripts, such as `and_b(pk(A),s:or_d(ndv:older(1),1))`
+  - scripts a witness without a signature satisfies, such as `u:1`,
+    `older(10)` or `ripemd160(H)`
+  - scripts that mix height and time locks of the same kind under an "and",
+    such as `and_v(v:after(1),and_v(v:after(500000000),pk(A)))`
+  - scripts nothing satisfies, such as `jjdv:0`, `u:0` or `and_v(v:0,...)`
+  - in `wsh()`, scripts over 3600 bytes, or with a satisfaction over 201 ops
+    or 100 witness items
+  - in `tr()`, leaves over 329482 bytes, or with a satisfaction that goes
+    over 1000 stack items
+  The check is `Miniscript.verify_sane()`. Duplicate keys in `wsh()` are
+  not checked yet. Bare `sh()` miniscript is not checked. Miniscript now
+  computes all of Core's type properties (`e`, `f`, `m`, `x` and the
+  `g`, `h`, `i`, `j`, `k` timelock ones), and `multi_a` is no longer
+  `n`, so `j:multi_a(...)` is rejected.
 
 ## [0.8.2] - 2026-08-08
 
