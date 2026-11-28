@@ -56,6 +56,8 @@ class Miniscript(DescriptorBase):
             raise MiniscriptError("Miniscript is malleable")
         if "s" not in props:
             raise MiniscriptError("Miniscript is satisfiable without a signature")
+        if "k" not in props:
+            raise MiniscriptError("Miniscript mixes height and time locks")
 
     @property
     def keys(self):
