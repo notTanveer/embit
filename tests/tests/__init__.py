@@ -15,7 +15,9 @@ from .test_liquid import *
 from .test_miniscript_compile import *
 from .test_parsing import ParsingTest as ParsingTest
 from .test_psbt import *
+from .test_psbtV2 import *
 from .test_psbt_scripts import *
+from .test_psbt_verification import *
 from .test_psbt_versions import *
 from .test_psbt_witness_utxo import *
 from .test_psbtview import *
@@ -28,6 +30,5 @@ from .test_taptree import *
 if sys.implementation.name != "micropython":
     from .test_bindings import *
     from .test_ecdh import *
-    from .test_psbtV2 import *
     from .test_ripemd160 import *
     from .test_threading import *

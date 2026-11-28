@@ -3,8 +3,9 @@ BIP 370 Test Vectors for PSBTv2
 https://github.com/bitcoin/bips/blob/master/bip-0370.mediawiki#user-content-Test_Vectors
 """
 
-import pytest
-from binascii import unhexlify, a2b_base64
+from unittest import TestCase
+
+from binascii import hexlify, unhexlify, a2b_base64
 from io import BytesIO
 from embit.psbt import (
     PSBT,
@@ -19,6 +20,7 @@ from embit.script import Script, Witness
 from embit import compact, ec, script
 from embit.base import EmbitError
 from .test_psbtview import PSBTS as VIEW_PSBTS, ROOT as SIGNING_ROOT
+from .helpers import parametrize, raises
 
 # native segwit single key, 3 inputs 4 outputs, PSBTv2, signable with SIGNING_ROOT
 SIGNABLE_V2_B64 = VIEW_PSBTS[1]
@@ -28,9 +30,9 @@ from embit.transaction import SIGHASH, Transaction, TransactionInput, Transactio
 def assert_invalid(hex_data):
     """Both parsers must reject the vector with PSBTError."""
     raw = unhexlify(hex_data)
-    with pytest.raises(PSBTError):
+    with raises(PSBTError):
         PSBT.parse(raw)
-    with pytest.raises(PSBTError):
+    with raises(PSBTError):
         _exercise_view(raw)
 
 
@@ -49,7 +51,7 @@ def parse_valid(hex_data):
         tx = psbt.tx
     except PSBTError:
         # uncomputable locktime: a valid PSBT that no signer can use yet
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             view.determine_locktime()
     else:
         assert tx.serialize() == view_tx(view).serialize()
@@ -69,7 +71,7 @@ def view_tx(view):
     )
 
 
-class TestPSBTVectors:
+class TestPSBTVectors(TestCase):
     """Test vectors for PSBT parsing and validation"""
 
     def test_invalid_psbtv0_with_version_field(self):
@@ -385,7 +387,7 @@ class TestPSBTVectors:
         assert psbt.inputs[0].required_height_locktime == 10000
 
 
-class TestPSBTLocktime:
+class TestPSBTLocktime(TestCase):
     """Test locktime determination algorithm for PSBTv2"""
 
     def test_locktime_no_locktimes_specified(self):
@@ -463,11 +465,11 @@ class TestPSBTLocktime:
 
         psbt = parse_valid(hex_data)
         assert len(psbt.inputs) == 2
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.determine_locktime()
 
 
-class TestPSBTv2Constructor:
+class TestPSBTv2Constructor(TestCase):
     """Test BIP-370 Creator / Constructor role: create_v2(), add_input(), add_output()"""
 
     def test_create_v2_defaults(self):
@@ -507,7 +509,7 @@ class TestPSBTv2Constructor:
         inp = InputScope()
         inp.txid = bytes(32)
         inp.vout = 0
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.add_input(inp)
 
     def test_add_input_requires_txid(self):
@@ -515,7 +517,7 @@ class TestPSBTv2Constructor:
         psbt = PSBT.create_v2()
         inp = InputScope()
         inp.vout = 0
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.add_input(inp)
 
     def test_add_input_requires_vout(self):
@@ -523,10 +525,10 @@ class TestPSBTv2Constructor:
         psbt = PSBT.create_v2()
         inp = InputScope()
         inp.txid = bytes(32)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.add_input(inp)
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "fallback, height, new_height, rejected",
         [
             (0, None, 100, True),
@@ -553,7 +555,7 @@ class TestPSBTv2Constructor:
         extra = InputScope(vin=TransactionInput(b"\x01" * 32, 0))
         extra.required_height_locktime = new_height
         if rejected:
-            with pytest.raises(PSBTError, match="existing signatures"):
+            with raises(PSBTError, match="existing signatures"):
                 psbt.add_input(extra)
             assert psbt.serialize() == original
             assert len(PSBT.parse(original).inputs) == 1
@@ -562,7 +564,7 @@ class TestPSBTv2Constructor:
             assert len(psbt.inputs) == 2
         assert key.verify(signature, psbt.sighash(0, sighash=sighash))
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "signature_field, signature",
         [
             ("taproot_key_sig", bytes(64)),
@@ -582,7 +584,7 @@ class TestPSBTv2Constructor:
         psbt.add_input(inp)
         extra = InputScope(vin=TransactionInput(b"\x01" * 32, 0))
         extra.required_time_locktime = 500000000
-        with pytest.raises(PSBTError, match="existing signatures"):
+        with raises(PSBTError, match="existing signatures"):
             psbt.add_input(extra)
         assert len(psbt.inputs) == 1
         assert psbt.determine_locktime() == 100
@@ -611,7 +613,7 @@ class TestPSBTv2Constructor:
         out = OutputScope()
         out.value = 100000
         out.script_pubkey = Script(b"\x00\x14" + bytes(20))
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.add_output(out)
 
     def test_add_output_requires_amount(self):
@@ -619,7 +621,7 @@ class TestPSBTv2Constructor:
         psbt = PSBT.create_v2()
         out = OutputScope()
         out.script_pubkey = Script(b"\x00\x14" + bytes(20))
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.add_output(out)
 
     def test_add_output_requires_script(self):
@@ -627,11 +629,11 @@ class TestPSBTv2Constructor:
         psbt = PSBT.create_v2()
         out = OutputScope()
         out.value = 100000
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.add_output(out)
 
 
-class TestTxModifiableUpdate:
+class TestTxModifiableUpdate(TestCase):
     """Test BIP-370 Signer role: _update_tx_modifiable() correctly restricts future modifications"""
 
     def test_sighash_all_clears_inputs_and_outputs(self):
@@ -685,30 +687,23 @@ class TestTxModifiableUpdate:
         assert psbt.tx_modifiable_flags == TxModifiable.INPUTS | TxModifiable.OUTPUTS
 
 
-class TestPSBTViewV2Validation:
+class TestPSBTViewV2Validation(TestCase):
     def test_psbtview_rejects_v2_only_global_in_v0(self):
         """PSBTView should enforce the same v0/v2 global separation as PSBT"""
         psbt = PSBT(Transaction())
         raw = psbt.serialize()
-        stream = BytesIO(raw)
-        stream.read(len(PSBT.MAGIC))
-        while True:
-            pos = stream.tell()
-            key_len = stream.read(1)[0]
-            if key_len == 0:
-                separator = pos
-                break
-            stream.seek(key_len, 1)
-            value_len = stream.read(1)[0]
-            stream.seek(value_len, 1)
+        separator = len(PSBT.MAGIC)
+        while raw[separator] != 0:
+            separator += 1 + raw[separator]
+            separator += 1 + raw[separator]
 
         tx_version_kv = b"\x01\x02\x04\x02\x00\x00\x00"
         invalid = raw[:separator] + tx_version_kv + raw[separator:]
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(invalid))
 
 
-class TestPSBTv2TransactionVersion:
+class TestPSBTv2TransactionVersion(TestCase):
     def test_psbt_tx_preserves_zero_and_high_bit_versions(self):
         """PSBT_GLOBAL_TX_VERSION is copied through verbatim, zero must not fall back to 2"""
         psbt = PSBT.create_v2(tx_version=0)
@@ -726,7 +721,7 @@ class TestPSBTv2TransactionVersion:
         assert psbt.tx.serialize()[:4] == b"\xff\xff\xff\xff"
 
 
-class TestPSBTv2Compression:
+class TestPSBTv2Compression(TestCase):
     def test_psbtv2_compress_non_witness_utxo_is_key_order_independent(self):
         """PSBTv2 compress should not load the full prev tx when 0x00 precedes 0x0f"""
         prev = Transaction(
@@ -777,7 +772,7 @@ class TestPSBTv2Compression:
         psbt.add_output(out)
         raw = psbt.serialize()
 
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.read_from(NoSeek(raw), compress=CompressMode.PARTIAL)
         # without compress a non-seekable stream is fine
         parsed = PSBT.read_from(NoSeek(raw))
@@ -812,7 +807,7 @@ def raw_v2(inputs, outputs, extra_globals=b""):
     )
 
 
-class TestPSBTViewV2ScopeFields:
+class TestPSBTViewV2ScopeFields(TestCase):
     """PSBTView must reject the same malformed v2 scope fields as PSBT"""
 
     def test_baseline_valid(self):
@@ -822,7 +817,7 @@ class TestPSBTViewV2ScopeFields:
         assert view.vin(0).serialize() == psbt.inputs[0].vin.serialize()
         assert view.vout(0).serialize() == psbt.outputs[0].vout.serialize()
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "bogus_in, bogus_out",
         [
             (kv(b"\x0e\xaa", TXID_B), b""),
@@ -835,32 +830,32 @@ class TestPSBTViewV2ScopeFields:
     def test_keyed_variants_of_keyless_fields_rejected(self, bogus_in, bogus_out):
         # the bogus key precedes the real one so a prefix match would pick it up
         raw = raw_v2([bogus_in + V2_IN], [bogus_out + V2_OUT])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
         view = PSBTView.view(BytesIO(raw))
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             view.vin(0)
             view.vout(0)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             view.input(0)
             view.output(0)
 
     def test_duplicate_prevout_fields_rejected(self):
         raw = raw_v2([kv(b"\x0e", TXID_B) + V2_IN], [V2_OUT])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw)).vin(0)
         raw = raw_v2([V2_IN], [kv(b"\x03", bytes(8)) + V2_OUT])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw)).vout(0)
 
     def test_input_and_output_validate_required_fields(self):
         raw = raw_v2([kv(b"\x0f", bytes(4))], [V2_OUT])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw)).input(0)
         raw = raw_v2([V2_IN], [kv(b"\x04", b"\x51")])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw)).output(0)
 
     def test_sign_does_not_emit_sigs_before_rejecting_a_later_input(self):
@@ -870,11 +865,11 @@ class TestPSBTViewV2ScopeFields:
         raw_outputs = [out.serialize(version=2)[:-1] for out in psbt.outputs]
         raw_inputs[1] = kv(b"\x0e\xaa", TXID_B) + raw_inputs[1]
         raw = raw_v2(raw_inputs, raw_outputs)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
         view = PSBTView.view(BytesIO(raw))
         sigs = BytesIO()
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             view.sign_with(SIGNING_ROOT, sigs)
         assert sigs.getvalue() == b""
 
@@ -894,7 +889,7 @@ def _exercise_view(raw, compress=CompressMode.KEEP_ALL):
     return view
 
 
-class TestPSBTErrorHygiene:
+class TestPSBTErrorHygiene(TestCase):
     """Malformed input must surface as PSBTError from every parse path"""
 
     V2_UPDATED = unhexlify(
@@ -902,16 +897,16 @@ class TestPSBTErrorHygiene:
     )
     SAMPLES = [V2_UPDATED, a2b_base64(VIEW_PSBTS[0]), a2b_base64(VIEW_PSBTS[1])]
 
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_truncated_input(self, compress):
         for raw in self.SAMPLES:
             for n in range(len(raw)):
-                with pytest.raises(PSBTError):
+                with raises(PSBTError):
                     PSBT.parse(raw[:n], compress=compress)
-                with pytest.raises(PSBTError):
+                with raises(PSBTError):
                     PSBTView.view(BytesIO(raw[:n]), compress=compress)
 
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_corrupted_byte(self, compress):
         for raw in self.SAMPLES:
             # every byte of the small vector, every third of the larger ones
@@ -926,42 +921,40 @@ class TestPSBTErrorHygiene:
                 except PSBTError:
                     pass
 
-    @pytest.mark.parametrize("separator", [b"\xfd\x00\x00", b"\xfd", b"\xfe\x00\x00"])
+    @parametrize("separator", [b"\xfd\x00\x00", b"\xfd", b"\xfe\x00\x00"])
     def test_non_canonical_or_truncated_separator(self, separator):
         raw = raw_v2([V2_IN], [V2_OUT])
         assert raw.endswith(b"\x00")
         raw = raw[:-1] + separator
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             _exercise_view(raw)
 
     def test_compact_rejects_non_canonical_and_truncated(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             compact.from_bytes(b"\xfd\x00\x00")
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             compact.from_bytes(b"\xfe\xff\xff\x00\x00")
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             compact.from_bytes(b"\xfd\x00")
         assert compact.from_bytes(b"\xfd\xfd\x00") == 0xFD
         assert compact.from_bytes(b"\xfe\x00\x00\x01\x00") == 0x10000
 
     def test_malformed_xpub_global(self):
         raw = raw_v2([V2_IN], [V2_OUT], extra_globals=kv(b"\x01\x00", bytes(4)))
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             _exercise_view(raw)
         # right length, garbage content
         raw = raw_v2([V2_IN], [V2_OUT], extra_globals=kv(b"\x01" + bytes(78), bytes(4)))
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             _exercise_view(raw)
 
-    @pytest.mark.parametrize(
-        "value_len, valid", [(0, 0), (3, 0), (4, 1), (5, 0), (8, 1)]
-    )
+    @parametrize("value_len, valid", [(0, 0), (3, 0), (4, 1), (5, 0), (8, 1)])
     def test_xpub_global_value_length(self, value_len, valid):
         """fingerprint plus whole 4-byte path elements, same in both parsers"""
         xpub = SIGNING_ROOT.to_public().serialize()
@@ -971,9 +964,9 @@ class TestPSBTErrorHygiene:
             PSBT.parse(raw)
             _exercise_view(raw)
         else:
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 PSBT.parse(raw)
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 _exercise_view(raw)
 
     def test_corrupted_global_transaction(self):
@@ -982,29 +975,29 @@ class TestPSBTErrorHygiene:
         assert raw[5:7] == b"\x01\x00"
         tx_len_size = len(compact.to_bytes(len(raw)))  # >= 1
         corrupt = raw[: 7 + tx_len_size + 4] + b"\xff" * 8 + raw[7 + tx_len_size + 12 :]
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(corrupt)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             _exercise_view(corrupt)
 
-    @pytest.mark.parametrize("trailing", [b"\x00", b"\xff", V2_OUT + b"\x00"])
+    @parametrize("trailing", [b"\x00", b"\xff", V2_OUT + b"\x00"])
     def test_rejects_trailing_bytes(self, trailing):
         raw = raw_v2([V2_IN], [V2_OUT])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw + trailing)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw + trailing))
         raw = a2b_base64(VIEW_PSBTS[0])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw + trailing))
 
     def test_view_rejects_count_larger_than_maps(self):
         raw = raw_v2([V2_IN, V2_IN], [V2_OUT])
         assert raw[raw.index(b"\x01\x04\x01") + 3] == 2
         raw = raw.replace(b"\x01\x04\x01\x02", b"\x01\x04\x01\x03", 1)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw))
 
     def test_huge_count_fails_on_the_first_empty_map(self):
@@ -1017,19 +1010,19 @@ class TestPSBTErrorHygiene:
             + kv(b"\xfb", (2).to_bytes(4, "little"))
         )
         raw = PSBT.MAGIC + g + b"\x00" + b"\x00" * 100000
-        with pytest.raises(PSBTError, match="input 0 missing"):
+        with raises(PSBTError, match="input 0 missing"):
             PSBT.parse(raw)
 
     def test_corrupted_nested_value_reports_key(self):
         # bip32 derivation with a 1-byte pubkey in the key
         raw = raw_v2([V2_IN + kv(b"\x06\x02", bytes(8))], [V2_OUT])
-        with pytest.raises(PSBTError, match="0602"):
+        with raises(PSBTError, match="0602"):
             PSBT.parse(raw)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             _exercise_view(raw)
 
     def test_bad_global_count_in_constructor(self):
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT(unknown={b"\x04": b"\xfd"}, version=2)
 
     def test_serialize_rejects_out_of_range_fields(self):
@@ -1054,7 +1047,7 @@ class TestPSBTErrorHygiene:
         ]:
             psbt = v2()
             setattr(psbt, attr, value)
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 psbt.serialize()
         for attr, value in [
             ("sequence", -1),
@@ -1064,11 +1057,11 @@ class TestPSBTErrorHygiene:
         ]:
             psbt = v2()
             setattr(psbt.inputs[0], attr, value)
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 psbt.serialize()
         psbt = v2()
         psbt.outputs[0].value = 2**63
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             psbt.serialize()
 
 
@@ -1100,7 +1093,7 @@ def sign_both(raw, root, sighash=SIGHASH.DEFAULT, compress=CompressMode.KEEP_ALL
     return psbt, view, psbt.serialize(), out.getvalue()
 
 
-class TestPSBTViewParity:
+class TestPSBTViewParity(TestCase):
     """PSBT and PSBTView expose the same values and produce the same bytes"""
 
     LOCKTIME_VECTORS = [
@@ -1117,7 +1110,7 @@ class TestPSBTViewParity:
         ),
     ]
 
-    @pytest.mark.parametrize("hex_data, fallback, determined", LOCKTIME_VECTORS)
+    @parametrize("hex_data, fallback, determined", LOCKTIME_VECTORS)
     def test_locktime_api(self, hex_data, fallback, determined):
         raw = unhexlify(hex_data)
         psbt = PSBT.parse(raw)
@@ -1149,7 +1142,7 @@ class TestPSBTViewParity:
         # PSBT and PSBTView agree even when the source order differs from theirs
         assert PSBT.parse(out.getvalue()).serialize() == out.getvalue()
 
-    @pytest.mark.parametrize("prefix", [b"", b"embedded PSBT"])
+    @parametrize("prefix", [b"", b"embedded PSBT"])
     def test_large_unknown_globals_are_streamed(self, prefix):
         class BoundedReads(BytesIO):
             def read(self, size=-1):
@@ -1165,7 +1158,7 @@ class TestPSBTViewParity:
         extra = (
             kv(b"\xf0", payload)
             + kv(b"\x01" + xpub, SIGNING_ROOT.my_fingerprint + bytes(4))
-            + kv(b"\xfc\x01x\x00", payload[::-1])
+            + kv(b"\xfc\x01x\x00", bytes(reversed(payload)))
             + kv(b"\xf1", b"")
         )
         raw = raw_v2([V2_IN], [V2_OUT], extra_globals=extra)
@@ -1183,29 +1176,45 @@ class TestPSBTViewParity:
             assert written == len(out.getvalue())
             assert out.getvalue() == psbt.serialize()
 
+    def test_view_starts_at_stream_position_without_tell(self):
+        class NoTell:
+            def __init__(self, data):
+                self._s = BytesIO(data)
+                self.read = self._s.read
+                self.readinto = self._s.readinto
+                self.seek = self._s.seek
+
+        prefix = b"embedded PSBT"
+        raw = raw_v2([V2_IN], [V2_OUT])
+        stream = NoTell(prefix + raw)
+        stream.seek(len(prefix))
+        out = BytesIO()
+        PSBTView.view(stream).write_to(out)
+        assert out.getvalue() == PSBT.parse(raw).serialize()
+
     def test_streamed_global_rejects_truncated_source_on_write(self):
         payload = b"large unknown value" * 100
         raw = raw_v2([], [], extra_globals=kv(b"\xf0", payload))
-        source = BytesIO(raw)
-        view = PSBTView.view(source)
-        source.truncate(raw.index(payload) + 1)
-        with pytest.raises(PSBTError, match="Truncated global value"):
+        view = PSBTView.view(BytesIO(raw))
+        view.stream = BytesIO(raw[: raw.index(payload) + 1])
+        with raises(PSBTError, match="Truncated global value"):
             view.write_to(BytesIO())
 
     def test_scope_constructor_accepts_v2_unknowns(self):
         txid = bytes(range(32))
         inp = InputScope(
-            {b"\x0e": txid[::-1], b"\x0f": (3).to_bytes(4, "little")}, version=2
+            {b"\x0e": bytes(reversed(txid)), b"\x0f": (3).to_bytes(4, "little")},
+            version=2,
         )
         assert inp.txid == txid and inp.vout == 3 and inp.unknown == {}
-        with pytest.raises(PSBTError):
-            InputScope({b"\x0e": txid[::-1]})
+        with raises(PSBTError):
+            InputScope({b"\x0e": bytes(reversed(txid))})
         out = OutputScope({b"\x03": (5).to_bytes(8, "little")}, version=2)
         assert out.value == 5
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             OutputScope({b"\x03": (5).to_bytes(8, "little")})
 
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_taproot_keypath_signing_matches(self, compress):
         from .test_taproot import TAP_PSBTS, KEY_A
 
@@ -1246,7 +1255,7 @@ class TestPSBTViewParity:
         """origin prefix handling is shared between PSBT and PSBTView"""
         from embit.descriptor.arguments import Key
 
-        fp = SIGNING_ROOT.my_fingerprint.hex()
+        fp = hexlify(SIGNING_ROOT.my_fingerprint).decode()
         keys = [
             # origin matches the input derivations
             "[%s/84h/1h/0h]%s" % (fp, SIGNING_ROOT.derive("m/84h/1h/0h").to_base58()),
@@ -1274,11 +1283,11 @@ class TestPSBTViewParity:
         psbt.inputs[1].non_witness_utxo = None
         raw = psbt.serialize()
         assert not psbt.inputs[1].is_taproot
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw).sign_with(SIGNING_ROOT)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw)).sign_with(SIGNING_ROOT, BytesIO())
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw).fee()
 
     def test_output_index_past_non_witness_utxo_is_psbterror(self):
@@ -1306,17 +1315,17 @@ class TestPSBTViewParity:
         v2.add_output(out)
         for raw in (v0.serialize(), v2.serialize()):
             for compress in (CompressMode.KEEP_ALL, CompressMode.PARTIAL):
-                with pytest.raises(PSBTError):
+                with raises(PSBTError):
                     PSBT.parse(raw, compress=compress)
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 PSBTView.view(BytesIO(raw)).sign_with(SIGNING_ROOT, BytesIO())
 
 
-class TestNonWitnessUtxoLength:
+class TestNonWitnessUtxoLength(TestCase):
     """The declared PSBT_IN_NON_WITNESS_UTXO length must match the transaction"""
 
-    @pytest.mark.parametrize("delta", [-2, -1, 1, 2, 40])
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("delta", [-2, -1, 1, 2, 40])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_length_mismatch_rejected(self, delta, compress):
         for b64 in [VIEW_PSBTS[0], VIEW_PSBTS[1]]:
             psbt = PSBT.from_string(b64)
@@ -1332,10 +1341,10 @@ class TestNonWitnessUtxoLength:
             if delta > 0:
                 # the map framing is intact, so both parsers reach the
                 # transaction and find the bytes left after it
-                with pytest.raises(PSBTError, match="Trailing bytes in PSBT value"):
+                with raises(PSBTError, match="Trailing bytes in PSBT value"):
                     PSBT.parse(raw, compress=compress)
                 view = PSBTView.view(BytesIO(raw), compress=compress)
-                with pytest.raises(PSBTError, match="Trailing bytes in PSBT value"):
+                with raises(PSBTError, match="Trailing bytes in PSBT value"):
                     view.input(0)
                 continue
             # a short length cuts the transaction and shifts the framing of the
@@ -1345,24 +1354,22 @@ class TestNonWitnessUtxoLength:
                 error = "PSBT_IN_OUTPUT_INDEX unknown"
             else:
                 error = "Read exceeds declared value length"
-            with pytest.raises(PSBTError, match=error):
+            with raises(PSBTError, match=error):
                 PSBT.parse(raw, compress=compress)
             # view() walks every map up front and finds the shifted framing
-            with pytest.raises(PSBTError, match="Unexpected extra bytes"):
+            with raises(PSBTError, match="Unexpected extra bytes"):
                 PSBTView.view(BytesIO(raw), compress=compress)
 
 
-class TestViewSigningWithExistingSignatures:
+class TestViewSigningWithExistingSignatures(TestCase):
     """A descriptor with several private keys signs an input once per key,
     and the sig_stream must not repeat what the input already has"""
 
     COMPRESS = [CompressMode.KEEP_ALL, CompressMode.CLEAR_ALL, CompressMode.PARTIAL]
 
-    @pytest.mark.parametrize("version", [None, 2])
-    @pytest.mark.parametrize("compress", COMPRESS)
-    @pytest.mark.parametrize(
-        "existing", ["key_sig", "final_witness", "key_path", "leaf_sig"]
-    )
+    @parametrize("version", [None, 2])
+    @parametrize("compress", COMPRESS)
+    @parametrize("existing", ["key_sig", "final_witness", "key_path", "leaf_sig"])
     def test_taproot(self, version, compress, existing):
         from .test_taproot import TAPTREE_PSBT, TAPTREE_KEYS
 
@@ -1411,7 +1418,7 @@ class TestViewSigningWithExistingSignatures:
             # a compressed view does not read final scripts
             assert merged.final_scriptwitness == witness
 
-    @pytest.mark.parametrize("version", [None, 2])
+    @parametrize("version", [None, 2])
     def test_new_key_path_signature_is_emitted_once(self, version):
         from .test_taproot import TAPTREE_PSBT, TAPTREE_KEYS
 
@@ -1434,8 +1441,8 @@ class TestViewSigningWithExistingSignatures:
         assert merged.final_scriptwitness == psbt.inputs[0].final_scriptwitness
         assert merged.taproot_sigs == psbt.inputs[0].taproot_sigs
 
-    @pytest.mark.parametrize("version", [None, 2])
-    @pytest.mark.parametrize("compress", COMPRESS)
+    @parametrize("version", [None, 2])
+    @parametrize("compress", COMPRESS)
     def test_partial_sigs(self, version, compress):
         signer, *others = [ec.PrivateKey(bytes([n]) * 32) for n in (1, 2, 3)]
 
@@ -1481,12 +1488,12 @@ class TestViewSigningWithExistingSignatures:
         assert merged.partial_sigs == expected
 
 
-class TestTxModifiableAfterSigning:
+class TestTxModifiableAfterSigning(TestCase):
     """PSBT_GLOBAL_TX_MODIFIABLE after a real sign_with, in PSBT and PSBTView"""
 
-    @pytest.mark.parametrize("version", [None, 2])
-    @pytest.mark.parametrize("scriptpath", [False, True])
-    @pytest.mark.parametrize(
+    @parametrize("version", [None, 2])
+    @parametrize("scriptpath", [False, True])
+    @parametrize(
         "sighash, expected",
         [(0, 0), (1, 0), (2, 2), (3, 4), (0x81, 1), (0x82, 3), (0x83, 5)],
     )
@@ -1528,10 +1535,10 @@ class TestTxModifiableAfterSigning:
         assert PSBT.parse(out.getvalue()).tx_modifiable_flags == flags
         assert out.getvalue() == psbt.serialize()
         if version == 2 and not expected & TxModifiable.OUTPUTS:
-            with pytest.raises(PSBTError, match="Outputs are not modifiable"):
+            with raises(PSBTError, match="Outputs are not modifiable"):
                 psbt.add_output(OutputScope(vout=TransactionOutput(1, Script(b""))))
 
-    @pytest.mark.parametrize("scriptpath", [False, True])
+    @parametrize("scriptpath", [False, True])
     def test_direct_taproot_signing_with_unrelated_key_preserves_flags(
         self, scriptpath
     ):
@@ -1545,7 +1552,7 @@ class TestTxModifiableAfterSigning:
         assert view.sign_input_with_tapkey(key, 0) == 0
         assert psbt.tx_modifiable_flags == view.tx_modifiable_flags == 3
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "sighash, expected",
         [
             (SIGHASH.ALL, 0),
@@ -1594,10 +1601,10 @@ class TestTxModifiableAfterSigning:
         assert ser1 == ser2
 
 
-class TestPSBTv2Signing:
+class TestPSBTv2Signing(TestCase):
     """Legacy, segwit and taproot inputs sign the same in v0 and v2"""
 
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_legacy_and_segwit(self, compress):
         from .test_psbt import SIGN_PSBT_HEX, SIGN_XKEY
         from embit.bip32 import HDKey
@@ -1630,7 +1637,7 @@ class TestPSBTv2Signing:
             assert a.partial_sigs == b.partial_sigs
 
 
-class TestNonWitnessUtxoResync:
+class TestNonWitnessUtxoResync(TestCase):
     def test_short_length_cannot_resync_on_a_following_key(self):
         """A utxo length one byte short must not let the trailing locktime byte
         be re-read as the next key length and land on a valid framing."""
@@ -1658,15 +1665,15 @@ class TestNonWitnessUtxoResync:
         ser_string(s, (0).to_bytes(4, "little"))
         raw = raw_v2([s.getvalue()], [V2_OUT])
         for compress in [CompressMode.KEEP_ALL, CompressMode.PARTIAL]:
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 PSBT.parse(raw, compress=compress)
-            with pytest.raises(PSBTError):
+            with raises(PSBTError):
                 view = PSBTView.view(BytesIO(raw), compress=compress)
                 view.input(0)
                 view.vin(0)
 
 
-class TestViewDuplicateKeys:
+class TestViewDuplicateKeys(TestCase):
     def test_duplicate_non_prevout_key_rejected_when_hashing(self):
         """A duplicated key in another input must fail even when only one
         input is signed, like PSBT.parse does."""
@@ -1676,15 +1683,15 @@ class TestViewDuplicateKeys:
         dup = kv(b"\x01", psbt.inputs[1].witness_utxo.serialize())
         raw_inputs[1] = dup + raw_inputs[1]
         raw = raw_v2(raw_inputs, raw_outputs)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
         view = PSBTView.view(BytesIO(raw))
         sigs = BytesIO()
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             view.sign_input(0, SIGNING_ROOT, sigs)
         assert sigs.getvalue() == b""
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "key, value",
         [
             (b"\x00", "prev"),
@@ -1694,7 +1701,7 @@ class TestViewDuplicateKeys:
         ],
         ids=["non_witness_utxo", "partial_sig", "final_scriptsig", "final_witness"],
     )
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_duplicate_input_key_rejected_in_every_mode(self, key, value, compress):
         """compress skips some values, the duplicate check must not depend on them"""
         prev = Transaction(
@@ -1710,12 +1717,12 @@ class TestViewDuplicateKeys:
             + kv(key, value)
         )
         raw = raw_v2([inp], [V2_OUT])
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw, compress=compress)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(raw)).input(0, compress=compress)
 
-    @pytest.mark.parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
+    @parametrize("compress", [CompressMode.KEEP_ALL, CompressMode.PARTIAL])
     def test_duplicate_pset_rangeproof_rejected(self, compress):
         """LOutputScope stores or skips rangeproofs without a duplicate check"""
         from embit.liquid.pset import PSET
@@ -1728,9 +1735,9 @@ class TestViewDuplicateKeys:
         off = view.seek_to_scope(view.num_inputs)  # first output map
         dup = kv(b"\xfc\x04pset\x04", b"abc")
         raw = raw[:off] + dup + dup + raw[off:]
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSET.parse(raw, compress=compress)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSETView.view(BytesIO(raw)).sign_with(
                 HDKey.from_string(SIGN_TPRV), BytesIO()
             )
@@ -1761,7 +1768,7 @@ BIP341_SIGHASHES = [
 ]
 
 
-class TestBIP341Sighash:
+class TestBIP341Sighash(TestCase):
     """Taproot sighash for every hash type against the BIP-341 vectors"""
 
     def _psbt(self):
@@ -1771,7 +1778,7 @@ class TestBIP341Sighash:
             inp.witness_utxo = TransactionOutput(amount, Script(unhexlify(spk)))
         return psbt
 
-    @pytest.mark.parametrize("index, hash_type, expected", BIP341_SIGHASHES)
+    @parametrize("index, hash_type, expected", BIP341_SIGHASHES)
     def test_transaction(self, index, hash_type, expected):
         tx = Transaction.parse(unhexlify(BIP341_RAW_TX))
         scripts = [Script(unhexlify(spk)) for spk, _ in BIP341_UTXOS]
@@ -1780,7 +1787,7 @@ class TestBIP341Sighash:
             index, scripts, values, sighash=hash_type
         ) == unhexlify(expected)
 
-    @pytest.mark.parametrize("index, hash_type, expected", BIP341_SIGHASHES)
+    @parametrize("index, hash_type, expected", BIP341_SIGHASHES)
     def test_psbt_and_psbtview(self, index, hash_type, expected):
         psbt = self._psbt()
         assert psbt.inputs[index].is_taproot
@@ -1801,9 +1808,9 @@ class TestBIP341Sighash:
             for i, inp in enumerate(psbt.inputs)
             if inp.is_taproot and i >= len(psbt.tx.vout)
         )
-        with pytest.raises(EmbitError):
+        with raises(EmbitError):
             psbt.sighash(index, sighash=SIGHASH.SINGLE)
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBTView.view(BytesIO(psbt.serialize())).sighash(
                 index, sighash=SIGHASH.SINGLE
             )
@@ -1822,10 +1829,10 @@ LEGACY_SINGLE_SIGHASHES = [
 ]
 
 
-class TestLegacySighashSingle:
+class TestLegacySighashSingle(TestCase):
     """SIGHASH_SINGLE blanks earlier outputs as CTxOut() with nValue = -1"""
 
-    @pytest.mark.parametrize("index, hash_type, expected", LEGACY_SINGLE_SIGHASHES)
+    @parametrize("index, hash_type, expected", LEGACY_SINGLE_SIGHASHES)
     def test_transaction_psbt_and_psbtview(self, index, hash_type, expected):
         tx = Transaction.parse(unhexlify(LEGACY_SINGLE_TX))
         spk = Script(unhexlify(LEGACY_SINGLE_SPK))
@@ -1836,7 +1843,7 @@ class TestLegacySighashSingle:
         assert view.sighash_legacy(index, spk, hash_type) == unhexlify(expected)
 
 
-class TestZeroInputUnsignedTx:
+class TestZeroInputUnsignedTx(TestCase):
     """BIP-174: the unsigned tx is non-witness serialized, so a PSBT whose
     transaction has no inputs yet starts its input count with a plain 0x00"""
 
@@ -1862,13 +1869,13 @@ class TestZeroInputUnsignedTx:
         tx.vin[0].witness = Witness([b"\x01"])
         assert tx.serialize()[4:6] == b"\x00\x01"
         raw = PSBT.MAGIC + kv(b"\x00", tx.serialize()) + b"\x00" + b"\x00" + b"\x00"
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             PSBT.parse(raw)
         # a network transaction still auto-detects the marker
         assert Transaction.parse(tx.serialize()).serialize() == tx.serialize()
 
 
-class TestSequenceZero:
+class TestSequenceZero(TestCase):
     """#146: nSequence=0 must survive into the signed transaction"""
 
     def test_sequence_zero_is_signed_as_is(self):
@@ -1887,7 +1894,7 @@ class TestSequenceZero:
             assert PSBT.parse(ser1).tx.vin[0].sequence == 0
 
 
-class TestBaseScopeVersion:
+class TestBaseScopeVersion(TestCase):
     def test_base_read_from_passes_version_to_read_value(self):
         """A scope built on PSBTScope.read_from must see the PSBT version."""
         from embit.psbt import PSBTScope
@@ -1904,9 +1911,9 @@ class TestBaseScopeVersion:
         raw = kv(b"\x0e", bytes(32)) + kv(b"\xf0", b"x") + b"\x00"
         scope = Scope.read_from(BytesIO(raw), version=2)
         assert seen == [(b"\x0e", 2), (b"\xf0", 2)]
-        assert list(scope.unknown) == [b"\x0e", b"\xf0"]
+        assert sorted(scope.unknown) == [b"\x0e", b"\xf0"]
         seen.clear()
         Scope.read_from(BytesIO(kv(b"\xf0", b"x") + b"\x00"))
         assert seen == [(b"\xf0", None)]
-        with pytest.raises(PSBTError):
+        with raises(PSBTError):
             Scope.read_from(BytesIO(raw))

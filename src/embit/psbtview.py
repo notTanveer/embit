@@ -361,9 +361,8 @@ class PSBTView:
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
-        if offset is None and hasattr(stream, "tell"):
-            offset = stream.tell()
-        offset = offset or 0
+        if offset is None:
+            offset = stream.seek(0, 1)
         # current offset
         cur = offset
         # check magic
